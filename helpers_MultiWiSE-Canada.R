@@ -3,7 +3,7 @@
 # Purpose:       Helper functions required to run the offline version of the MultiWiSE Canada Dashboard
 # Note:          This file is sourced by the primary R script (MultiWiSE-Canada_offline.R).
 #                Do NOT modify this file unless you are updating the helper functions.
-# Last modified: April 9, 2026
+# Last modified: December 4, 2026
 ##################################################################################
 
 options(stringsAsFactors = FALSE)
@@ -15,11 +15,17 @@ options(error = NULL)
 run_multiwise <- function(res_hist,
                           exp_wind,
                           pm25_dir,
-                          out_dir) {
+                          out_dir,
+                          canossem_version) {
   
   
-  print("Reading in and cleaning up data...")
+  print("Reading in and cleaning up data...") 
   
+  if(!(canossem_version %in% c('v3','v4'))) {
+    stop(sprintf(
+      "Invalid CanOSSEM version provided. canossem_version must be set to v4 (2003-2024) or v3 (2010-2023)."
+    ), call. = FALSE)
+  }
   # Read in and process residential history and exposure window file
   res_df <- read_and_check(
     path          = res_hist_file,
@@ -81,7 +87,8 @@ run_multiwise <- function(res_hist,
     res <- tryCatch(
       withCallingHandlers(
         fn_single(d, 
-                  file_path = weekly_pm25_directory),
+                  file_path = weekly_pm25_directory,
+                  canossem_version),
         warning = function(w) {
           m <- conditionMessage(w)
           if (!grepl('warnings? in .*summarise\\(', m, ignore.case = TRUE)) warns <<- c(warns, m)
@@ -242,7 +249,8 @@ postal_code_error <- function(postal_code) {
 fn_build_individual_exposure_history <- function(residential_history_table,
                                                  exposure_window_start,
                                                  exposure_window_end,
-                                                 file_path) {
+                                                 file_path,
+                                                 version) {
   
   # Basic validations
   if (!is.data.frame(residential_history_table))
@@ -363,24 +371,29 @@ fn_build_individual_exposure_history <- function(residential_history_table,
     }
   }
   
-  # Enforce data availability window (2010-01-01 to 2023-12-31)
-  data_start <- as.Date("2010-01-01")
-  data_end   <- as.Date("2023-12-31")
+  # Enforce data availability window
+  if (version == 'v4') {
+    data_start <- as.Date("2003-01-01")
+    data_end   <- as.Date("2024-12-31")
+  } else if (version == 'v3') {
+    data_start <- as.Date("2010-01-01")
+    data_end   <- as.Date("2023-12-31")
+  }
   orig_start <- exposure_window_start
   orig_end   <- exposure_window_end
   
   if (exposure_window_start < data_start) {
     exposure_window_start <- data_start
     warning(sprintf(
-      "Warning: The provided start date (%s) of the exposure window is outside the data availability window %s. The exposure window start date was automatically set to January 1, 2010.",
-      format(orig_start), sprintf("%s to %s", format(data_start), format(data_end))
+      "Warning: The provided start date (%s) of the exposure window is outside the data availability window %s. The exposure window start date was automatically set to %s.",
+      format(orig_start), sprintf("%s to %s", format(data_start), format(data_end)), format(data_start)
     ), call. = FALSE)
   }
   if (exposure_window_end > data_end) {
     exposure_window_end <- data_end
     warning(sprintf(
-      "Warning: The provided end date (%s) of the exposure window is outside the data availability window %s. The exposure window end date was automatically set to December 31, 2023.",
-      format(orig_end), sprintf("%s to %s", format(data_start), format(data_end))
+      "Warning: The provided end date (%s) of the exposure window is outside the data availability window %s. The exposure window end date was automatically set to %s.",
+      format(orig_end), sprintf("%s to %s", format(data_start), format(data_end)), format(data_end)
     ), call. = FALSE)
   }
   
@@ -425,7 +438,7 @@ fn_build_individual_exposure_history <- function(residential_history_table,
     overlap_end   <- min(pc_end,   exposure_window_end)
     if (overlap_end < overlap_start) next
     
-    dt <- fn_get_postal_code_data(pc, file_path = file_path)
+    dt <- fn_get_postal_code_data(pc, file_path = file_path, version)
     
     dt[, c("epiweek_start_date","epiweek_end_date") :=
          lapply(.SD, as.Date), .SDcols = c("epiweek_start_date","epiweek_end_date")]
@@ -528,14 +541,15 @@ province_abbr <- c(
   Newfoundland = "NL", NovaScotia = "NS", PrinceEdwardIsland = "PE",
   NewBrunswick = "NB", Quebec = "QC", Ontario = "ON", Manitoba = "MB",
   Saskatchewan = "SK", Alberta = "AB", BritishColumbia = "BC",
-  "NorthwestTerritories-Nunavut" = "NT-NU", Yukon = "YT"
+  "NorthwestTerritories-Nunavut" = "NT", Yukon = "YT"
 )
 
 # fn_get_postal_code_data() --------------------------------------------------------
 # Fetch & load postal-code file from local filepath
 # TO-DO: UPDATE THIS
 fn_get_postal_code_data <- function(postal_code,
-                                    file_path) {
+                                    file_path,
+                                    version) {
   
   if (!dir.exists(file_path))
     stop(paste0("We ran into issues when trying to access the provided file path for the PM2.5 data: ",file_path,
@@ -549,7 +563,11 @@ fn_get_postal_code_data <- function(postal_code,
   abbr <- province_abbr[[info$province]]
   if (is.null(abbr)) stop(postal_code_error(postal_code), call. = FALSE)
   
-  filename     <- paste0(abbr, "_PC_CanOSSEM_weekly_wfs_pm25_", postal_code, "_all_yrs.RDS")
+  if (version == 'v4') {
+    filename     <- paste0(abbr, "_PC_CanOSSEM_weekly_WFS_pm25_", postal_code, "_all_yrs.RDS")
+  } else if (version == 'v3') {
+    filename     <- paste0(abbr, "_PC_CanOSSEM_weekly_wfs_pm25_", postal_code, "_all_yrs.RDS")
+  }
   filename_path <- paste0(file_path,'/',province_folder,'/',filename)
   
   if (file.exists(filename_path)) {
@@ -846,13 +864,15 @@ fn_run_individual_analysis <- function(res_hist,
                                        start_exposure,
                                        end_exposure,
                                        file_path,
-                                       IndividualID) {
+                                       IndividualID,
+                                       version) {
   
   output <- fn_build_individual_exposure_history(
     residential_history_table = res_hist,
     exposure_window_start     = start_exposure,
     exposure_window_end       = end_exposure,
-    file_path       = file_path
+    file_path       = file_path, 
+    version         = version
   )
   
   trajectory <- output[[1]]
@@ -909,7 +929,7 @@ fn_run_individual_analysis <- function(res_hist,
 
 # fn_single() --------------------------------------------------------
 # Function to run analyses for an individual (handles repeated/duplicate windows)
-fn_single <- function(d, file_path) {
+fn_single <- function(d, file_path, canossem_version) {
   id <- unique(d$IndividualID)
   
   exp_rows_raw <- d[, .(ExposureStartDate, ExposureEndDate)]
@@ -935,7 +955,8 @@ fn_single <- function(d, file_path) {
     start_exposure = win$ExposureStartDate,
     end_exposure   = win$ExposureEndDate,
     file_path     = file_path,
-    IndividualID   = id
+    IndividualID   = id,
+    version        = canossem_version
   )
 }
 

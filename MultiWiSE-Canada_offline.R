@@ -3,7 +3,7 @@
 # Purpose:       An R script that provides the same functionality as the MultiWiSE Canada Dashboard but can
 #                be run in secure research environments without internet access or R Shiny capabilities
 # Note:          Documentation on the MultiWiSE Canada dashboard can be found at: https://sfu-fhs-cleland.shinyapps.io/MultiWiSE-Canada/
-# Last Modified: April 9, 2026
+# Last Modified: December 4, 2026
 ##################################################################################
 
 ### USER PROVIDED INPUT ------------------------------------------------------------
@@ -24,9 +24,15 @@ exp_wind_file <- ''
 res_hist_file <- ''
 
 # 5. The path to the directory with the pre-processed postal code-level weekly PM2.5 data. 
-#    This data can be downloaded at: https://www.dropbox.com/scl/fo/ynbextn32g93lj3xirh6s/AJauEcPHlBlOX6Cl3lcEcec?rlkey=1se5jryxdzlsqtlsqp1nclil9&st=liq7nzrv&dl=0
+#    This data can be downloaded at:
+#       CanOSSEM Version 4 (2003-2024): https://www.dropbox.com/scl/fo/8nb2vgxhtsgdgo9y75smo/AFeSd18eyRbaU8WC-lfAb2E?rlkey=aegp7ydt07ivr4rz22fhuk82r&st=xpbci3qr&dl=0
+#       CanOSSEM Version 3 (2010-2023): https://www.dropbox.com/scl/fo/ynbextn32g93lj3xirh6s/AJauEcPHlBlOX6Cl3lcEcec?rlkey=1se5jryxdzlsqtlsqp1nclil9&st=liq7nzrv&dl=0
 #    Please ensure that your local directory organizes the files using the same structure and naming convention as the Dropbox folder
 weekly_pm25_directory <- ''
+
+# 6. The CanOSSEM version being used: Version 4 (2003-2024) or Version 3 (2010-2023). Version 4 is recommended
+#    Variable must be set to 'v4' or 'v3' and correspond to the pre-processed weekly data being used. 
+canossem_version <- 'v4'
 
 ### SET-UP R SCRIPT ------------------------------------------------------------
 # Set working directory
@@ -48,7 +54,8 @@ results <- run_multiwise(
   res_hist = res_hist_file,
   exp_wind = exp_wind_file,
   pm25_dir = weekly_pm25_directory,
-  out_dir = output_directory
+  out_dir = output_directory,
+  canossem_version
 )
 
 # Extract relevant results to use as needed
